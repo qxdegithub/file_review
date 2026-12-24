@@ -101,7 +101,7 @@ def resolve_finding(
     )
     if not finding:
         raise ValueError("风险发现不存在")
-    if finding.get("status") != "active":
+    if finding.get("status") != "active" or finding_id in result.get("resolutions", {}):
         raise ValueError("该发现已处理")
     finding["status"] = "active" if resolution == "accepted" else "false_positive"
     result.setdefault("resolutions", {})[finding_id] = {

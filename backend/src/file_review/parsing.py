@@ -96,20 +96,21 @@ def detect_format(filename: str, data: bytes) -> tuple[str, str]:
     if data.startswith((b"II*\x00", b"MM\x00*")):
         return "image", "image/tiff"
     if data.startswith(b"PK\x03\x04"):
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                names = set(archive.namelist())
+        except zipfile.BadZipFile as exc:
+            message = "损坏的 Office 压缩结构" if ext in OFFICE_EXTENSIONS else "损坏的压缩包"
+            raise ParseError(message) from exc
+        if any("vbaproject" in name.lower() for name in names):
+            raise ParseError("包含宏的 Office 文件已阻断")
         if ext in OFFICE_EXTENSIONS:
-            try:
-                with zipfile.ZipFile(io.BytesIO(data)) as archive:
-                    names = set(archive.namelist())
-                if "word/document.xml" in names:
-                    return "docx", OFFICE_EXTENSIONS[".docx"]
-                if "xl/workbook.xml" in names:
-                    return "xlsx", OFFICE_EXTENSIONS[".xlsx"]
-                if "ppt/presentation.xml" in names:
-                    return "pptx", OFFICE_EXTENSIONS[".pptx"]
-                if any("vbaproject" in name.lower() for name in names):
-                    raise ParseError("包含宏的 Office 文件已阻断")
-            except zipfile.BadZipFile as exc:
-                raise ParseError("损坏的 Office 压缩结构") from exc
+            if "word/document.xml" in names:
+                return "docx", OFFICE_EXTENSIONS[".docx"]
+            if "xl/workbook.xml" in names:
+                return "xlsx", OFFICE_EXTENSIONS[".xlsx"]
+            if "ppt/presentation.xml" in names:
+                return "pptx", OFFICE_EXTENSIONS[".pptx"]
         return "zip", "application/zip"
     if ext == ".pdf":
         raise ParseError("PDF 文件头无效")

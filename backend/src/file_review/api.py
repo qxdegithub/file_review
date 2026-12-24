@@ -381,15 +381,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not isinstance(fields, list) or any(not isinstance(item, dict) for item in fields):
             raise ValueError("字段定义格式错误")
         filename = file.filename or "upload.bin"
-        upload_trace = new_trace_id()
-        document, _ = ingest_document(
+        document, shared_trace_id = ingest_document(
             session,
             store,
             settings,
             principal,
             filename=filename,
             data=data,
-            trace_id=upload_trace,
         )
         review = run_review(
             db,
@@ -402,6 +400,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             pack=pack,
             fields=fields,
             profile_id=profile_id or None,
+            trace_id=shared_trace_id,
         )
         if review.status == "failed":
             raise HTTPException(status_code=500, detail="审查执行失败，请根据 Trace 排查")

@@ -139,6 +139,8 @@ cd frontend && npm run build
 - 私有草稿、私有发布、团队发布与组织级规则的可见性。
 - DOCX/XLSX/PPTX 解析与定位、安全 ZIP、Diff、规则编译和确定性评分。
 
+完整的模块测试用例、优先级、自动化状态和待实现验收项见 [docs/TEST_DESIGN.md](docs/TEST_DESIGN.md)。当前共收集 34 个自动执行的后端用例。
+
 ## 目录
 
 ```text

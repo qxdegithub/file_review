@@ -656,13 +656,14 @@ def run_review(
     pack: str,
     fields: list[dict[str, Any]],
     profile_id: str | None = None,
+    trace_id: str | None = None,
 ) -> Review:
     normalized_fields = [
         normalize_field(field, index) for index, field in enumerate(fields or [])
     ]
     if pack in {"contract", "auto"} and not normalized_fields:
         normalized_fields = [normalize_field(field, i) for i, field in enumerate(DEFAULT_CONTRACT_FIELDS)]
-    trace_id = new_trace_id()
+    trace_id = trace_id or new_trace_id()
     root_span_id = uuid.uuid4().hex[:16]
     review = Review(
         tenant_id=principal.tenant_id,

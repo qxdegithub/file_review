@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 
@@ -44,5 +45,6 @@ class LocalArtifactStore:
     @staticmethod
     def private_key(tenant_id: str, category: str, object_id: str, filename: str = "") -> str:
         safe_name = "".join(c for c in filename if c.isalnum() or c in "._-")[:120]
+        safe_name = re.sub(r"\.{2,}", ".", safe_name).strip(".")
         suffix = f"/{safe_name}" if safe_name else ""
         return f"tenants/{tenant_id}/{category}/{object_id}{suffix}"

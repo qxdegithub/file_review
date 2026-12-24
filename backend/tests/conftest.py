@@ -3,22 +3,37 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from file_review.api import create_app
 from file_review.config import Settings
+from file_review.storage import LocalArtifactStore
 
 
 @pytest.fixture
-def client(tmp_path) -> Iterator[TestClient]:
-    settings = Settings(
+def settings(tmp_path) -> Settings:
+    return Settings(
         database_url=f"sqlite:///{tmp_path / 'test.db'}",
         storage_dir=tmp_path / "artifacts",
         jwt_secret="test-secret-only-at-least-thirty-two-bytes",
         seed_demo=True,
     )
-    app = create_app(settings)
+
+
+@pytest.fixture
+def app(settings: Settings) -> FastAPI:
+    return create_app(settings)
+
+
+@pytest.fixture
+def client(app: FastAPI) -> Iterator[TestClient]:
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def store(settings: Settings) -> LocalArtifactStore:
+    return LocalArtifactStore(settings.storage_dir)
 
 
 def login(client: TestClient, email: str) -> dict[str, str]:
