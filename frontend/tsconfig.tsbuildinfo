@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/api.ts","./src/main.tsx","./src/types.ts","./src/ui.tsx","./src/components/knowledgepage.tsx","./src/components/queues.tsx","./src/components/reviewdetail.tsx","./src/components/reviewspage.tsx","./src/components/rulespage.tsx","./src/components/traceexplorer.tsx"],"version":"5.9.3"}
