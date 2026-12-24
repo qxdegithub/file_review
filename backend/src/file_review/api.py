@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from .access import (
@@ -259,8 +259,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return JSONResponse(status_code=422, content={"detail": str(exc)})
 
     @app.get("/health")
-    def health():
-        return {"status": "ok", "service": "file-review-api", "version": "0.1.0"}
+    def health(session: Session = Depends(_db)):
+        try:
+            session.execute(text("SELECT 1"))
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail="数据库不可用") from exc
+        return {
+            "status": "ok",
+            "service": "file-review-api",
+            "version": "0.1.0",
+            "database": "ok",
+        }
 
     @app.get("/api/auth/demo-accounts")
     def demo_accounts():

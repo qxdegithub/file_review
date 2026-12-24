@@ -1,4 +1,4 @@
-.PHONY: install dev test lint build compose-up compose-down
+.PHONY: install dev test lint build compose-up compose-down docker-test docker-smoke
 
 install:
 	UV_CACHE_DIR=/tmp/file-review-uv-cache uv sync --python 3.12
@@ -21,3 +21,11 @@ compose-up:
 
 compose-down:
 	docker compose down
+
+docker-test:
+	docker compose --profile test build
+	docker compose --profile test run --rm test
+
+docker-smoke:
+	docker compose up -d --build --wait
+	docker compose --profile test run --rm smoke

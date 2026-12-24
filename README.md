@@ -34,6 +34,19 @@ Compose 启动：
 
 生产部署前必须通过 `FILE_REVIEW_JWT_SECRET` 替换演示密钥，并更新数据库密码。
 
+容器化回归和真实 OCR 测试：
+
+```bash
+# 镜像内执行 Ruff、62 个 pytest 用例、真实图片和扫描 PDF OCR
+docker compose --profile test run --rm test
+
+# 启动完整栈并通过 Nginx 代理执行跨容器 E2E
+docker compose up -d --build --wait
+docker compose --profile test run --rm smoke
+```
+
+Docker 构建使用 `requirements.lock` 固定运行依赖。测试镜像内置 Tesseract 5、`chi_sim` 中文语言包和 DejaVu 字体。完整部署结果见 [docs/DOCKER_TEST_REPORT.md](docs/DOCKER_TEST_REPORT.md)。
+
 ### 本地开发
 
 需要 Python 3.12、uv、Node.js 22 和 npm。
@@ -138,8 +151,9 @@ cd frontend && npm run build
 - 误报后重新计分且原始结果不被覆盖。
 - 私有草稿、私有发布、团队发布与组织级规则的可见性。
 - DOCX/XLSX/PPTX 解析与定位、安全 ZIP、Diff、规则编译和确定性评分。
+- 容器镜像构建、真实 OCR、PostgreSQL 运行、Nginx API 代理、容器重启重连及历史数据持久性。
 
-完整的模块测试用例、优先级、自动化状态和待实现验收项见 [docs/TEST_DESIGN.md](docs/TEST_DESIGN.md)。当前共收集 34 个自动执行的后端用例。
+完整的模块测试用例、优先级、自动化状态和待实现验收项见 [docs/TEST_DESIGN.md](docs/TEST_DESIGN.md)。当前共收集 62 个自动执行的后端用例；文件转换矩阵及实际结果见 [docs/MARKDOWN_CONVERSION_TEST_REPORT.md](docs/MARKDOWN_CONVERSION_TEST_REPORT.md)。
 
 ## 目录
 

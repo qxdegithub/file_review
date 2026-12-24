@@ -18,6 +18,7 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
+      target: runtime
     environment:
       FILE_REVIEW_DB_URL: postgresql+psycopg://file_review:${POSTGRES_PASSWORD:-local-demo-password}@db:5432/file_review
       FILE_REVIEW_STORAGE_DIR: /data/artifacts
@@ -46,6 +47,39 @@ services:
     ports:
       - "5173:80"
     restart: unless-stopped
+
+  test:
+    profiles: ["test"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: test
+    environment:
+      TESSERACT_LANGUAGE: chi_sim+eng
+    command:
+      - sh
+      - -c
+      - >-
+        tesseract --version | head -1 &&
+        ruff check backend/src backend/tests &&
+        pytest backend/tests -q &&
+        python backend/scripts/ocr_smoke.py
+
+  smoke:
+    profiles: ["test"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: test
+    environment:
+      WEB_URL: http://web
+      API_HEALTH_URL: http://api:8000/health
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    command: ["python", "backend/scripts/compose_smoke.py"]
 
 volumes:
   postgres-data:

@@ -23,7 +23,7 @@
 
 ## 2. 自动化覆盖摘要
 
-当前共有 **34** 个自动执行用例：
+当前共有 **62** 个自动执行用例：
 
 | 测试文件 | 用例数 | 主要覆盖 |
 | --- | ---: | --- |
@@ -35,6 +35,7 @@
 | `test_review_flow.py` | 3 | 高风险法务流、低风险自动流、误报重算 |
 | `test_human_outcomes.py` | 4 | 确认、退回、拒绝、审批权限与授权撤销 |
 | `test_trace_workflow_contracts.py` | 4 | 固定版本、自动路由、Trace 血缘、脱敏、SSE |
+| `test_markdown_conversion_matrix.py` | 28 | 全格式转换矩阵、OCR、ZIP 安全、定位锚点与失败关闭 |
 
 ## 3. 身份与安全上下文（AUTH）
 
@@ -274,7 +275,7 @@
 4. 涉及权限、知识发布、规则或评分修改时，必须回归 ISO、KB、RULE、RISK、HUM 和 TRC 模块。
 5. 涉及解析库升级时，必须回归 PAR-01 至 PAR-16，并加入升级前后黄金样本对照。
 
-本轮已自动化的 34 项执行命令：
+本轮已自动化的 62 项执行命令：
 
 ```bash
 UV_CACHE_DIR=/tmp/file-review-uv-cache uv run pytest backend/tests -q

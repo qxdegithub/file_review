@@ -21,9 +21,11 @@ class Database:
         if url.startswith("sqlite:///") and url != "sqlite:///:memory:":
             path = Path(url.removeprefix("sqlite:///"))
             path.parent.mkdir(parents=True, exist_ok=True)
-        kwargs: dict = {"future": True}
+        kwargs: dict = {"future": True, "pool_pre_ping": True}
         if url.startswith("sqlite"):
             kwargs["connect_args"] = {"check_same_thread": False}
+        else:
+            kwargs["pool_recycle"] = 1800
         self.engine = create_engine(url, **kwargs)
         self.session_factory = sessionmaker(bind=self.engine, expire_on_commit=False, class_=Session)
 

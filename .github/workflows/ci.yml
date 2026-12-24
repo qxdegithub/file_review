@@ -30,3 +30,12 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --profile test build test smoke api web
+      - run: docker compose --profile test run --rm test
+      - run: docker compose up -d --wait
+      - run: docker compose --profile test run --rm smoke

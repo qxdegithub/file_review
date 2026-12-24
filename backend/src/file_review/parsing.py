@@ -70,10 +70,19 @@ class _TextExtractor(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
         self.parts: list[str] = []
+        self._ignored_depth = 0
 
     def handle_data(self, data: str) -> None:
-        if data.strip():
+        if self._ignored_depth == 0 and data.strip():
             self.parts.append(data.strip())
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() in {"script", "style", "noscript"}:
+            self._ignored_depth += 1
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() in {"script", "style", "noscript"} and self._ignored_depth:
+            self._ignored_depth -= 1
 
 
 def _decode(data: bytes) -> tuple[str, str]:
@@ -168,6 +177,8 @@ def parse_document(
         return _parse_delimited(filename, data)
     if format_name == "json":
         return _parse_json(data)
+    if format_name == "markdown":
+        return _parse_plain(data, format_name="markdown", mime_type="text/markdown")
     return _parse_plain(data)
 
 
@@ -209,7 +220,12 @@ def _result(
     )
 
 
-def _parse_plain(data: bytes) -> ParsedDocument:
+def _parse_plain(
+    data: bytes,
+    *,
+    format_name: str = "text",
+    mime_type: str = "text/plain",
+) -> ParsedDocument:
     text, encoding = _decode(data)
     paragraphs = [part.strip() for part in re.split(r"\n\s*\n", text) if part.strip()]
     if not paragraphs:
@@ -225,7 +241,7 @@ def _parse_plain(data: bytes) -> ParsedDocument:
         sections.append(("paragraph", paragraph, {"char_start": start, "char_end": end}))
         cursor = end
         offset = end
-    return _result("text", "text/plain", sections, metadata={"encoding": encoding})
+    return _result(format_name, mime_type, sections, metadata={"encoding": encoding})
 
 
 def _parse_html(data: bytes) -> ParsedDocument:
@@ -288,11 +304,7 @@ def _parse_delimited(filename: str, data: bytes) -> ParsedDocument:
         raise ParseError("表格为空")
     width = max(len(row) for row in rows)
     normalized = [row + [""] * (width - len(row)) for row in rows]
-    header, *body = normalized
-    lines = ["| " + " | ".join(_escape_cell(c) for c in header) + " |"]
-    lines.append("| " + " | ".join("---" for _ in header) + " |")
-    lines.extend("| " + " | ".join(_escape_cell(c) for c in row) + " |" for row in body)
-    markdown = "\n".join(lines)
+    markdown = _markdown_table(normalized)
     return _result(
         "delimited",
         "text/csv",
@@ -303,6 +315,20 @@ def _parse_delimited(filename: str, data: bytes) -> ParsedDocument:
 
 def _escape_cell(value: str) -> str:
     return value.replace("|", "\\|").replace("\n", "<br>")
+
+
+def _markdown_table(rows: list[list[str]]) -> str:
+    if not rows:
+        return ""
+    width = max(len(row) for row in rows)
+    normalized = [row + [""] * (width - len(row)) for row in rows]
+    header, *body = normalized
+    lines = ["| " + " | ".join(_escape_cell(cell) for cell in header) + " |"]
+    lines.append("| " + " | ".join("---" for _ in header) + " |")
+    lines.extend(
+        "| " + " | ".join(_escape_cell(cell) for cell in row) + " |" for row in body
+    )
+    return "\n".join(lines)
 
 
 def _parse_pdf(data: bytes) -> ParsedDocument:
@@ -362,9 +388,7 @@ def _parse_docx(data: bytes) -> ParsedDocument:
         for t_index, table in enumerate(document.tables, start=1):
             rows = [[cell.text.strip() for cell in row.cells] for row in table.rows]
             if rows:
-                markdown = "\n".join(
-                    ["| " + " | ".join(_escape_cell(c) for c in row) + " |" for row in rows]
-                )
+                markdown = _markdown_table(rows)
                 sections.append(("table", markdown, {"table": t_index}))
         return _result("docx", OFFICE_EXTENSIONS[".docx"], sections)
     except Exception as exc:
@@ -384,11 +408,7 @@ def _parse_xlsx(data: bytes) -> ParsedDocument:
                 if any(values):
                     rows.append(values)
             if rows:
-                width = max(len(row) for row in rows)
-                padded = [row + [""] * (width - len(row)) for row in rows]
-                markdown = "\n".join(
-                    "| " + " | ".join(_escape_cell(c) for c in row) + " |" for row in padded
-                )
+                markdown = _markdown_table(rows)
                 sections.append(
                     (
                         "sheet",

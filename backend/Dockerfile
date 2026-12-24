@@ -1,19 +1,39 @@
-FROM python:3.12-slim
+FROM python:3.12-slim AS base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-chi-sim curl \
+RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g; s/Suites: trixie trixie-updates/Suites: trixie/' \
+        /etc/apt/sources.list.d/debian.sources \
+    && apt-get -o Acquire::Retries=5 -o Acquire::https::Timeout=60 update \
+    && for attempt in 1 2 3 4 5; do \
+         apt-get -o Acquire::Retries=5 -o Acquire::https::Timeout=60 \
+           install -y --no-install-recommends \
+           tesseract-ocr tesseract-ocr-chi-sim fonts-dejavu-core curl \
+         && break; \
+         sleep 3; \
+       done \
+    && tesseract --version >/dev/null \
+    && curl --version >/dev/null \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY pyproject.toml /app/pyproject.toml
+COPY requirements.lock /app/requirements.lock
 COPY backend/src /app/backend/src
-RUN pip install .
+RUN pip install -r requirements.lock \
+    && pip install --no-deps .
+
+FROM base AS test
 
 COPY backend /app/backend
+RUN pip install "pytest==9.2.0" "ruff==0.17.8"
+
+CMD ["sh", "-c", "ruff check backend/src backend/tests && pytest backend/tests -q && python backend/scripts/ocr_smoke.py"]
+
+FROM base AS runtime
+
 RUN mkdir -p /data/artifacts && useradd --create-home --uid 10001 review \
     && chown -R review:review /data /app
 USER review
