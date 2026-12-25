@@ -34,7 +34,7 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "8000:8000"
+      - "${API_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8000}:8000"
     restart: unless-stopped
 
   web:
@@ -45,7 +45,7 @@ services:
       api:
         condition: service_healthy
     ports:
-      - "5173:80"
+      - "${WEB_BIND_ADDRESS:-0.0.0.0}:${WEB_PORT:-5173}:80"
     restart: unless-stopped
 
   test:

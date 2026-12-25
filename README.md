@@ -37,6 +37,8 @@ Compose 启动：
 
 生产部署前必须通过 `FILE_REVIEW_JWT_SECRET` 替换演示密钥，并更新数据库密码。
 
+服务器部署可通过 `.env` 的 `WEB_PORT`、`WEB_BIND_ADDRESS`、`API_PORT`、`API_BIND_ADDRESS` 调整宿主机端口和监听地址。`/docs`、`/redoc`、`/openapi.json` 可由 Web 容器统一代理，因此外部通常只需开放 Web 端口。
+
 容器化回归和真实 OCR 测试：
 
 ```bash
