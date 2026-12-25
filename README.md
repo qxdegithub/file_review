@@ -41,6 +41,8 @@ Compose 启动：
 
 已有基础镜像也可通过 `POSTGRES_IMAGE`、`NODE_IMAGE`、`NGINX_IMAGE` 复用，避免重复下载；默认值保持本地开发使用的版本。
 
+网络较慢的服务器可用 `PIP_INDEX_URL` 指定可访问的 Python 包镜像；默认使用官方源。
+
 容器化回归和真实 OCR 测试：
 
 ```bash

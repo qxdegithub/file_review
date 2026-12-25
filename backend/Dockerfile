@@ -1,5 +1,7 @@
 FROM python:3.12-slim AS base
 
+ARG PIP_INDEX_URL=https://pypi.org/simple
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
@@ -21,14 +23,15 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g; s/Suites: trixie t
 WORKDIR /app
 COPY pyproject.toml /app/pyproject.toml
 COPY requirements.lock /app/requirements.lock
-RUN pip install -r requirements.lock
+RUN pip install --index-url "$PIP_INDEX_URL" -r requirements.lock
 
 COPY backend/src /app/backend/src
 RUN pip install --no-deps .
 
 FROM base AS test
 
-RUN pip install "pytest==9.2.0" "ruff==0.17.8"
+ARG PIP_INDEX_URL=https://pypi.org/simple
+RUN pip install --index-url "$PIP_INDEX_URL" "pytest==9.2.0" "ruff==0.17.8"
 COPY backend /app/backend
 
 CMD ["sh", "-c", "ruff check backend/src backend/tests && pytest backend/tests -q && python backend/scripts/ocr_smoke.py"]

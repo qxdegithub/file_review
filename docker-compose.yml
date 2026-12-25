@@ -19,6 +19,8 @@ services:
       context: .
       dockerfile: backend/Dockerfile
       target: runtime
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     environment:
       FILE_REVIEW_DB_URL: postgresql+psycopg://file_review:${POSTGRES_PASSWORD:-local-demo-password}@db:5432/file_review
       FILE_REVIEW_STORAGE_DIR: /data/artifacts
@@ -57,6 +59,8 @@ services:
       context: .
       dockerfile: backend/Dockerfile
       target: test
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     environment:
       TESSERACT_LANGUAGE: chi_sim+eng
     command:
@@ -74,6 +78,8 @@ services:
       context: .
       dockerfile: backend/Dockerfile
       target: test
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     environment:
       WEB_URL: http://web
       API_HEALTH_URL: http://api:8000/health
