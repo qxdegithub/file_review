@@ -39,6 +39,8 @@ Compose 启动：
 
 服务器部署可通过 `.env` 的 `WEB_PORT`、`WEB_BIND_ADDRESS`、`API_PORT`、`API_BIND_ADDRESS` 调整宿主机端口和监听地址。`/docs`、`/redoc`、`/openapi.json` 可由 Web 容器统一代理，因此外部通常只需开放 Web 端口。
 
+已有基础镜像也可通过 `POSTGRES_IMAGE`、`NODE_IMAGE`、`NGINX_IMAGE` 复用，避免重复下载；默认值保持本地开发使用的版本。
+
 容器化回归和真实 OCR 测试：
 
 ```bash
