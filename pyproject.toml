@@ -41,6 +41,34 @@ packages = ["backend/src/file_review"]
 testpaths = ["backend/tests"]
 pythonpath = ["backend/src"]
 addopts = "-q"
+markers = [
+  "unit: 最小代码单元与内部逻辑",
+  "integration: 多模块、数据库、存储与接口集成",
+  "system: 接近真实环境的完整黑盒系统测试",
+  "uat: 产品与业务方验收测试",
+  "functional: 业务功能和完整流程",
+  "api: API 契约、状态码与异常参数",
+  "security: 认证、越权、隔离、注入和敏感信息泄漏",
+  "boundary: 边界值、非法输入与模糊输入",
+  "fault: 依赖异常、降级和容错",
+  "performance: 时间边界和小规模性能回归",
+  "smoke: 版本准入的最小核心业务链路",
+  "regression: 改动后需要持续回归的稳定用例",
+  "whitebox: 基于实现路径与分支的白盒测试",
+  "graybox: 已知接口契约的灰盒测试",
+  "blackbox: 不依赖内部实现的系统黑盒测试",
+  "compatibility: 浏览器、设备和格式兼容性",
+  "static: 不运行目标代码的静态检查",
+]
+
+[tool.coverage.run]
+source = ["file_review"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+fail_under = 70
 
 [tool.ruff]
 line-length = 100

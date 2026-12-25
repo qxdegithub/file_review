@@ -27,6 +27,7 @@ export function ReviewsPage({ onOpen }: { onOpen: (id: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [title, setTitle] = useState("");
   const [pack, setPack] = useState("auto");
+  const [parentReviewId, setParentReviewId] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [fields, setFields] = useState<FieldRow[]>([]);
 
@@ -64,6 +65,7 @@ export function ReviewsPage({ onOpen }: { onOpen: (id: string) => void }) {
     body.append("file", file);
     body.append("title", title);
     body.append("pack", pack);
+    if (parentReviewId) body.append("parent_review_id", parentReviewId);
     const cleanFields = fields
       .filter((field) => field.name.trim())
       .map((field) => ({
@@ -75,6 +77,7 @@ export function ReviewsPage({ onOpen }: { onOpen: (id: string) => void }) {
       const review = await api<Review>("/api/reviews", { method: "POST", body });
       setShowUpload(false);
       setTitle("");
+      setParentReviewId("");
       setFile(null);
       setFields([]);
       setReviews((current) => [review, ...current]);
@@ -130,6 +133,15 @@ export function ReviewsPage({ onOpen }: { onOpen: (id: string) => void }) {
                   <option value="auto">自动识别</option>
                   <option value="contract">合同领域包</option>
                   <option value="generic">通用文件包</option>
+                </select>
+              </label>
+              <label className="field-label">
+                增量审查基线（可选）
+                <select value={parentReviewId} onChange={(event) => setParentReviewId(event.target.value)}>
+                  <option value="">无 · 完整审查</option>
+                  {reviews.map((review) => (
+                    <option key={review.id} value={review.id}>{review.title} · {formatTime(review.created_at)}</option>
+                  ))}
                 </select>
               </label>
               <label className="field-label file-drop wide-field">
@@ -208,7 +220,7 @@ export function ReviewsPage({ onOpen }: { onOpen: (id: string) => void }) {
                 <div className="file-tile">{review.title.slice(-1).toUpperCase()}</div>
                 <div className="review-main">
                   <strong>{review.title}</strong>
-                  <span>{review.pack === "contract" ? "合同领域包" : review.pack === "generic" ? "通用文件包" : "自动识别"} · {formatTime(review.created_at)}</span>
+                  <span>{review.pack === "contract" ? "合同领域包" : review.pack === "generic" ? "通用文件包" : "自动识别"} · {review.incremental?.enabled ? `增量复审 ${review.reviewed_clause_types?.join("、") || "无变化"}` : "完整审查"} · {formatTime(review.created_at)}</span>
                 </div>
                 <div className={`score-orb ${riskClass(review.risk_level)}`}>
                   <strong>{review.score ?? "—"}</strong><span>风险分</span>

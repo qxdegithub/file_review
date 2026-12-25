@@ -134,6 +134,76 @@ def main() -> None:
         _expect(client.get(f"/api/reviews/{review_id}", headers=reviewer), 404)
         _expect(client.get(f"/api/reviews/{review_id}", headers=approver), 404)
 
+        evaluation = _expect(client.post("/api/evals/run", headers=alice), 200).json()
+        assert evaluation["passed"] == 5 and evaluation["total"] == 5
+
+        corrected_contract = RISKY_CONTRACT.replace(
+            "乙方保证收益，并承担无限责任。",
+            "乙方提供咨询服务并遵守适用法律。",
+        )
+        incremental = _expect(
+            client.post(
+                "/api/reviews",
+                headers=alice,
+                files={
+                    "file": (
+                        "docker-contract-v2.txt",
+                        corrected_contract.encode(),
+                        "text/plain",
+                    )
+                },
+                data={
+                    "title": f"Docker Compose 增量版本 {datetime.now(UTC).isoformat()}",
+                    "pack": "contract",
+                    "fields_json": "",
+                    "parent_review_id": review_id,
+                },
+            ),
+            201,
+        ).json()
+        assert incremental["result"]["incremental"]["enabled"] is True
+        assert incremental["result"]["reviewed_clause_types"] == ["liability"]
+        assert incremental["manifest"]["parent_review_id"] == review_id
+        incremental_codes = {
+            item.get("rule_code") for item in incremental["result"]["findings"]
+        }
+        assert "LEGAL-MISSING-LIABILITY" in incremental_codes
+        assert "LEGAL-LIAB-001" not in incremental_codes
+
+        bad_case = _expect(
+            client.post(
+                "/api/bad-cases",
+                headers=alice,
+                json={
+                    "title": "Docker E2E 条款归一化样本",
+                    "category": "clause_extraction",
+                    "description": "验证增量版本缺失责任条款后能够记录 Bad Case 并完成治理。",
+                    "source_review_id": incremental["id"],
+                },
+            ),
+            201,
+        ).json()
+        resolved = _expect(
+            client.patch(
+                f"/api/bad-cases/{bad_case['id']}",
+                headers=alice,
+                json={
+                    "status": "resolved",
+                    "resolution": "已确认 LEGAL-MISSING-LIABILITY 命中并完成回归。",
+                },
+            ),
+            200,
+        ).json()
+        assert resolved["status"] == "resolved"
+        _expect(
+            client.patch(
+                f"/api/bad-cases/{bad_case['id']}",
+                headers=bob,
+                json={"status": "open"},
+            ),
+            404,
+        )
+
     with httpx.Client(timeout=20.0) as direct:
         direct_health = direct.get(api_health_url)
         direct_health.raise_for_status()
@@ -150,6 +220,12 @@ def main() -> None:
                 "final_status": final["status"],
                 "trace_spans": len(trace["spans"]),
                 "persistence_checked_review_id": existing_review_id,
+                "evaluation": f"{evaluation['passed']}/{evaluation['total']}",
+                "incremental_review_id": incremental["id"],
+                "incremental_reviewed_clause_types": incremental["result"][
+                    "reviewed_clause_types"
+                ],
+                "bad_case_id": bad_case["id"],
                 "checks": [
                     "nginx frontend",
                     "nginx api proxy",
@@ -160,6 +236,10 @@ def main() -> None:
                     "legal review handoff",
                     "approval handoff",
                     "assignment revocation",
+                    "golden evaluation",
+                    "incremental parent review",
+                    "structured rule codes",
+                    "bad case create and resolve",
                     *(["restart persistence"] if existing_review_id else []),
                 ],
             },

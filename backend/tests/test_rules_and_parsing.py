@@ -8,6 +8,13 @@ from file_review.analysis import diff_documents
 from file_review.parsing import ParseError, parse_document, sha256_hex
 from file_review.rules import SEVERITY_POINTS, compile_requirement, evaluate_rule, score_findings
 
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.whitebox,
+    pytest.mark.boundary,
+    pytest.mark.regression,
+]
+
 
 def test_rule_compiler_separates_deterministic_and_semantic_requirements():
     deterministic = compile_requirement('合同禁止出现“保证收益”“绝对收益”')

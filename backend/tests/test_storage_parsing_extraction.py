@@ -14,6 +14,13 @@ from file_review.extraction import (
 from file_review.parsing import ParseError, parse_document
 from file_review.storage import LocalArtifactStore
 
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.whitebox,
+    pytest.mark.security,
+    pytest.mark.boundary,
+]
+
 
 def test_artifact_store_uses_tenant_prefix_and_blocks_path_traversal(
     store: LocalArtifactStore,

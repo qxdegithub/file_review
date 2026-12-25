@@ -11,6 +11,9 @@
 - **知识库**：可上传文件或在线编写要求，统一保存为草稿与不可变版本；支持模板、规范/政策、审核手册与规则来源，具有分类、标签、范围和发布状态。
 - **检索与 Diff**：LangGraph 从路由节点并行执行模板检索和规范检索，使用可重复的本地哈希向量与关键词混合评分；在汇聚节点逐条对齐条款，标记一致、修改、缺失和新增。
 - **规则与风险**：自然语言要求先编译成草稿。可计算要求成为受限声明式确定性规则，语义要求成为带证据约束的模型辅助标准。风险项目去重计分，默认分数上限 100，规则可要求强制人工。
+- **合同条款智能化**：将付款、责任限制、知识产权、续约、终止和争议解决等条款归一化为结构化字段；内置 `LEGAL-PAY-*`、`LEGAL-LIAB-*`、`LEGAL-IP-*` 等稳定规则编号，并输出证据定位和推荐措辞。
+- **版本增量复审**：新文件可关联自己的上一版审查，系统比较归一化事实与条款文字，只对发生变化的条款重新执行规则，并保留增量差异和 Trace。
+- **质量评估闭环**：内置五个合同 Golden Eval，页面同时展示输入、预期和实际结果；用户可记录个人私有 Bad Case、关联审查并填写治理方案后关闭。
 - **人工流程**：高风险/严重风险、强制人工规则及阻断性未知项进入 Legal Review；审核员可确认或标记误报并重新计分，可附理由批准、退回或拒绝。批准后或自动放行后进入审批队列。
 - **Trace**：记录文件检查、解析、路由、并行检索、抽取、Diff、规则、风险、分流和人工决定。Trace Explorer 可按 Trace ID、审查编号、阶段、文件哈希或知识条目查询。
 - **React Console**：包含登录、审查列表与字段构建器、Markdown、字段证据、双栏 Diff、风险及建议、知识和规则工作台、法务/审批队列、Trace 瀑布与 Span 检查器。
@@ -72,6 +75,12 @@ npm run dev
 
 不配置 `MODEL_BASE_URL` 即可完整运行。要使用 OpenAI 兼容模型，可在 `.env` 或进程环境中设置 `MODEL_BASE_URL`、`MODEL_API_KEY` 和 `MODEL_NAME`。模型请求只从后端发出，失败时回退到本地抽取并在结果中标注 `heuristic_fallback`。
 
+## 人工维护与扩展
+
+后续维护请先阅读 [开发与扩展指南](docs/DEVELOPMENT_GUIDE.md)。其中给出了模块责任、完整数据流、权限与 Trace 检查表，以及新增文件格式、字段类型、合同条款、规则、知识类型、工作流节点、API、React 页面和数据库对象时的逐步修改位置及最低测试要求。
+
+代码写法和正反示例见 [大白话代码规范](docs/CODE_STYLE.md)：强调小函数、清晰类型、数据驱动规则、薄路由、可拆分页面和按行为测试。
+
 ## 演示身份
 
 所有演示账号密码均为 `demo-password`。
@@ -114,6 +123,8 @@ npm run dev
 | 审批 | `GET /api/approvals`、`POST /api/approvals/{id}/decision` |
 | 知识 | `GET/POST /api/knowledge`、`POST /api/knowledge/{id}/publish` |
 | 规则 | `GET /api/rules`、`POST /api/rules/draft`、`POST /api/rules/{id}/publish` |
+| 质量评估 | `GET /api/evals/cases`、`POST /api/evals/run` |
+| Bad Case | `GET/POST /api/bad-cases`、`PATCH /api/bad-cases/{id}` |
 | Trace | `GET /api/traces`、`GET /api/traces/{trace_id}` |
 
 OpenAPI 交互文档由 FastAPI 自动生成。错误响应使用 HTTP 状态码：`401` 未认证、`403` 已认证但不能执行操作、`404` 无权访问或不存在、`422` 输入/解析/业务状态错误。
@@ -153,7 +164,14 @@ cd frontend && npm run build
 - DOCX/XLSX/PPTX 解析与定位、安全 ZIP、Diff、规则编译和确定性评分。
 - 容器镜像构建、真实 OCR、PostgreSQL 运行、Nginx API 代理、容器重启重连及历史数据持久性。
 
-完整的模块测试用例、优先级、自动化状态和待实现验收项见 [docs/TEST_DESIGN.md](docs/TEST_DESIGN.md)。当前共收集 62 个自动执行的后端用例；文件转换矩阵及实际结果见 [docs/MARKDOWN_CONVERSION_TEST_REPORT.md](docs/MARKDOWN_CONVERSION_TEST_REPORT.md)。
+测试体系入口：
+
+- [TEST_STRATEGY.md](docs/TEST_STRATEGY.md)：单元、集成、系统、UAT、白/灰/黑盒、功能专项、性能、非功能、自动化及发布准出。
+- [TEST_DESIGN.md](docs/TEST_DESIGN.md)：按 15 个业务/技术模块设计的用例矩阵与自动化状态。
+- [UAT_PLAN.md](docs/UAT_PLAN.md)：Alpha 内部验收、Beta 外部试用、角色场景与签字标准。
+- [MARKDOWN_CONVERSION_TEST_REPORT.md](docs/MARKDOWN_CONVERSION_TEST_REPORT.md)：文件转换矩阵及实际结果。
+
+当前后端收集 88 个用例（默认执行 87 个，真实服务黑盒系统测试 1 个按环境启用），React Console 有 10 个自动组件交互用例。后端分支覆盖率基线为 88%，CI 最低门槛为 70%；前端语句覆盖率基线为 62.69%，分支覆盖率基线为 51.05%。
 
 ## 目录
 
@@ -167,6 +185,8 @@ backend/
     extraction.py     字段提示词与抽取
     retrieval.py      混合检索
     analysis.py       逐条对齐与修改建议
+    clauses.py        合同条款识别、领域字段归一化和版本比较
+    evaluation.py      固定规则目录 Golden Evaluation
     rules.py          编译器、确定性规则和风险引擎
     workflow.py       LangGraph 工作流与 Trace
     human.py          法务复核、计分重算与审批
@@ -183,7 +203,7 @@ docker-compose.yml    本地部署
 - 隔离由服务层授权和测试保证；PostgreSQL 行级安全、每租户数据库账号与独立加密密钥尚未接入。
 - LangGraph 使用进程内检查点，恢复状态与结果保存在审查表；尚未接 PostgreSQL/Redis 持久检查点和独立 Worker。
 - 审批 Webhook、向现有系统投递、死信重放与外部幂等回执尚未实现；当前使用内置审批队列。
-- 文档版本是创建时不可变记录，但尚无完整“新版本替代旧版本”、软删除及保留策略 API。
+- 增量审查已支持基于自己的父审查比较条款事实，但尚无完整“替换当前版本”、软删除及保留策略 API。
 - 向量使用 256 维可重复哈希表示和 Python 余弦计算，适合演示与测试；大规模语料需替换为 pgvector 和嵌入模型。
 - 模型质量评估、多模型重排、提示注入专项数据集、灾难恢复和容量压测仍需基于真实语料建设。
 

@@ -1,6 +1,15 @@
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.api,
+    pytest.mark.security,
+    pytest.mark.graybox,
+    pytest.mark.regression,
+]
 
 
 def _minimal_contract() -> bytes:
@@ -138,3 +147,51 @@ def test_health_and_demo_account_discovery_are_public(client: TestClient):
         "approver",
         "admin",
     }
+
+
+def test_extraction_profile_is_private_and_can_drive_upload(
+    client: TestClient, alice: dict[str, str], bob: dict[str, str]
+):
+    created = client.post(
+        "/api/extraction-profiles",
+        headers=alice,
+        json={
+            "name": "采购字段方案",
+            "fields": [
+                {
+                    "key": "contract_title",
+                    "name": "合同标题",
+                    "type": "string",
+                    "required": True,
+                    "description": "合同文件标题",
+                }
+            ],
+        },
+    )
+    assert created.status_code == 201, created.text
+    profile_id = created.json()["id"]
+    assert profile_id in {
+        item["id"] for item in client.get("/api/extraction-profiles", headers=alice).json()["items"]
+    }
+    assert client.get("/api/extraction-profiles", headers=bob).json()["items"] == []
+
+    forbidden_profile = client.post(
+        "/api/reviews",
+        headers=bob,
+        files={"file": ("合同.txt", _minimal_contract(), "text/plain")},
+        data={"pack": "generic", "profile_id": profile_id},
+    )
+    assert forbidden_profile.status_code == 404
+
+    review = client.post(
+        "/api/reviews",
+        headers=alice,
+        files={"file": ("采购合同.txt", _minimal_contract(), "text/plain")},
+        data={"pack": "generic", "profile_id": profile_id},
+    )
+    assert review.status_code == 201, review.text
+    fields = review.json()["result"]["extraction"]["fields"]
+    assert [field["key"] for field in fields] == ["contract_title"]
+    assert fields[0]["status"] in {"found", "missing"}
+    if fields[0]["status"] == "found":
+        assert fields[0]["evidence"]

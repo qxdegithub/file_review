@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .analysis import diff_documents, make_suggestion
+from .clauses import compare_contract_versions, extract_contract_clauses
 from .config import Settings
 from .db import Database
 from .extraction import (
@@ -59,6 +60,9 @@ class ReviewState(TypedDict, total=False):
     gate_reasons: list[str]
     requires_legal_review: bool
     manifest: dict[str, Any]
+    clauses: list[dict[str, Any]]
+    incremental: dict[str, Any]
+    scope_types: list[str] | None
 
 
 @dataclass
@@ -72,6 +76,7 @@ class WorkflowContext:
     document: Document
     trace_id: str
     root_span_id: str
+    parent_context: dict[str, Any] | None = None
 
 
 def _clause_evidence(units: list[dict[str, Any]], quote: str) -> list[dict[str, Any]]:
@@ -218,6 +223,48 @@ def _build_graph(ctx: WorkflowContext):
             gateway = ModelGateway(ctx.settings)
             fields = state.get("manifest", {}).get("fields", [])
             extraction, prompt = gateway.extract_fields(fields, units, pack=state["pack"])
+        with timed_span(
+            ctx.session,
+            trace_id=ctx.trace_id,
+            tenant_id=ctx.principal.tenant_id,
+            owner_id=ctx.principal.user_id,
+            resource_type="review",
+            resource_id=ctx.review_id,
+            review_id=ctx.review_id,
+            parent_span_id=ctx.root_span_id,
+            kind="document.clauses",
+            name="识别合同条款并归一化领域字段",
+            attributes={"pack": state["pack"]},
+        ) as span:
+            clauses = extract_contract_clauses(units)
+            current_types = sorted(
+                {clause["clause_type"] for clause in clauses if clause["clause_type"] != "general"}
+            )
+            if ctx.parent_context:
+                parent_clauses = ctx.parent_context.get("clauses") or extract_contract_clauses(
+                    ctx.parent_context.get("canonical", {}).get("units", [])
+                )
+                incremental = compare_contract_versions(parent_clauses, clauses)
+                scope_types: list[str] | None = incremental["reviewed_clause_types"]
+            else:
+                incremental = {
+                    "enabled": False,
+                    "changed_clause_types": [],
+                    "text_changed_clause_types": [],
+                    "reviewed_clause_types": current_types,
+                    "unchanged_clause_types": [],
+                    "changes": [],
+                }
+                scope_types = None
+            trace_span = (
+                ctx.session.query(TraceSpan).filter(TraceSpan.span_id == span["span_id"]).one()
+            )
+            trace_span.attributes = {
+                "clause_count": len(clauses),
+                "clause_types": current_types,
+                "incremental": incremental["enabled"],
+                "reviewed_clause_types": incremental["reviewed_clause_types"],
+            }
         template_hit = (state.get("template_hits") or [None])[0]
         template: dict[str, Any] | None = None
         diffs: list[dict[str, Any]] = []
@@ -274,11 +321,29 @@ def _build_graph(ctx: WorkflowContext):
             "template": template,
             "diff": diffs,
             "manifest": manifest,
+            "clauses": clauses,
+            "incremental": incremental,
+            "scope_types": scope_types,
         }
 
     def evaluate_rules(state: ReviewState) -> dict[str, Any]:
         units = state["canonical"]["units"]
         full_text = "\n".join(unit["text"] for unit in units)
+        clauses = state.get("clauses", [])
+        incremental = state.get("incremental", {})
+        is_incremental = bool(incremental.get("enabled"))
+        raw_scope = state.get("scope_types")
+        scope_types = set(raw_scope) if raw_scope is not None else None
+        scoped_clauses = (
+            [
+                clause
+                for clause in clauses
+                if scope_types is not None and clause.get("clause_type") in scope_types
+            ]
+            if is_incremental
+            else clauses
+        )
+        rule_text = "\n\n".join(clause["text"] for clause in scoped_clauses)
         field_values = {
             f"extracted.{field['key']}": field.get("normalized_value")
             for field in state["extraction"].get("fields", [])
@@ -323,13 +388,31 @@ def _build_graph(ctx: WorkflowContext):
                     "points": rule.points,
                     "gate_required": rule.gate_required,
                 }
-                outcome = evaluate_rule(
-                    rule_data, text=full_text, fields=field_values, diff=state.get("diff", [])
-                )
+                op = rule.compiled.get("op")
+                if is_incremental and op in {
+                    "required_all",
+                    "numeric_limit",
+                    "template_clause_present",
+                }:
+                    outcome = {
+                        "status": "not_applicable",
+                        "evidence": [],
+                        "explanation": "全局完整性规则已在初始版本执行，本次不重复检查。",
+                    }
+                else:
+                    outcome = evaluate_rule(
+                        rule_data,
+                        text=rule_text if is_incremental else full_text,
+                        fields=field_values,
+                        diff=state.get("diff", []),
+                        clauses=clauses,
+                        scope_types=scope_types if is_incremental else None,
+                    )
                 results.append(
                     {
                         "rule_id": rule.id,
                         "rule_version": rule.version,
+                        "rule_code": rule.compiled.get("code"),
                         "name": rule.name,
                         "category": rule.category,
                         "kind": rule.kind,
@@ -339,19 +422,29 @@ def _build_graph(ctx: WorkflowContext):
                     }
                 )
                 if rule.kind == "deterministic" and outcome["status"] == "hit":
-                    op = rule.compiled.get("op")
                     evidence = []
                     for item in outcome["evidence"]:
                         quote = item.get("quote", "")
                         matched = _clause_evidence(units, quote)
                         for entry in matched:
-                            evidence.append({**entry, "missing": bool(item.get("missing"))})
+                            evidence.append(
+                                {
+                                    **entry,
+                                    **{
+                                        key: item[key]
+                                        for key in ("locator", "clause_type", "fact_value")
+                                        if key in item
+                                    },
+                                    "missing": bool(item.get("missing")),
+                                }
+                            )
                     findings.append(
                         {
                             "id": uuid.uuid4().hex,
                             "dedup_key": f"{rule.id}:{rule.compiled.get('op')}",
                             "source": "rule",
                             "rule_id": rule.id,
+                            "rule_code": rule.compiled.get("code"),
                             "rule_version": rule.version,
                             "rule_name": rule.name,
                             "category": rule.category,
@@ -363,10 +456,12 @@ def _build_graph(ctx: WorkflowContext):
                             "explanation": outcome["explanation"],
                             "evidence": evidence,
                             "basis": _basis(state.get("policy_hits", [])),
+                            "recommendation_hint": rule.compiled.get("recommendation"),
                             "suggestion_kind": {
                                 "forbidden_any": "remove_forbidden",
                                 "required_all": "required_clause",
                                 "template_clause_present": "restore_template",
+                                "clause_missing": "required_clause",
                             }.get(op, "default"),
                         }
                     )
@@ -375,7 +470,7 @@ def _build_graph(ctx: WorkflowContext):
                 elif outcome["status"] == "unknown":
                     review_items.append({**results[-1], "status": "unknown"})
             missing = [row for row in state.get("diff", []) if row["status"] == "missing"]
-            if missing:
+            if missing and not is_incremental:
                 findings.append(
                     {
                         "id": uuid.uuid4().hex,
@@ -481,6 +576,21 @@ def _build_graph(ctx: WorkflowContext):
             },
             "extraction": extraction,
             "extraction_prompt": state["extraction_prompt"],
+            "clauses": state.get("clauses", []),
+            "incremental": state.get(
+                "incremental",
+                {
+                    "enabled": False,
+                    "changed_clause_types": [],
+                    "reviewed_clause_types": [],
+                    "text_changed_clause_types": [],
+                    "unchanged_clause_types": [],
+                    "changes": [],
+                },
+            ),
+            "reviewed_clause_types": state.get("incremental", {}).get(
+                "reviewed_clause_types", []
+            ),
             "markdown": render_extracted_markdown(
                 extraction, ctx.store.get_text(ctx.document.markdown_key)
             ),
@@ -657,6 +767,7 @@ def run_review(
     fields: list[dict[str, Any]],
     profile_id: str | None = None,
     trace_id: str | None = None,
+    parent_context: dict[str, Any] | None = None,
 ) -> Review:
     normalized_fields = [
         normalize_field(field, index) for index, field in enumerate(fields or [])
@@ -679,6 +790,9 @@ def run_review(
             "rules_version": "tenant-published",
             "scoring_policy": "default-v1",
             "model": settings.model_name if settings.model_base_url else "heuristic-local",
+            "review_mode": "incremental" if parent_context else "full",
+            "parent_review_id": parent_context.get("review_id") if parent_context else None,
+            "parent_document_id": parent_context.get("document_id") if parent_context else None,
         },
     )
     session.add(review)
@@ -694,7 +808,11 @@ def run_review(
         kind="workflow.root",
         name="文件智能审查",
         span_id=root_span_id,
-        attributes={"document_id": document.id, "pack": pack},
+        attributes={
+            "document_id": document.id,
+            "pack": pack,
+            "review_mode": "incremental" if parent_context else "full",
+        },
     )
     session.commit()
     started = time.perf_counter()
@@ -708,6 +826,7 @@ def run_review(
         document=document,
         trace_id=trace_id,
         root_span_id=root_span_id,
+        parent_context=parent_context,
     )
     graph = _build_graph(ctx)
     try:

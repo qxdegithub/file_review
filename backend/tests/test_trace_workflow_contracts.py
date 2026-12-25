@@ -2,7 +2,16 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from fastapi.testclient import TestClient
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.functional,
+    pytest.mark.security,
+    pytest.mark.graybox,
+    pytest.mark.regression,
+]
 
 SECRET_CONTRACT = """甲方（委托方）：星河科技有限公司
 乙方（受托方）：远山服务有限公司

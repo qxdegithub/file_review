@@ -1,6 +1,15 @@
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.functional,
+    pytest.mark.graybox,
+    pytest.mark.smoke,
+    pytest.mark.regression,
+]
 
 RISKY_CONTRACT = """甲方（委托方）：星河科技有限公司
 乙方（受托方）：远山服务有限公司

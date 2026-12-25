@@ -3,6 +3,14 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.functional,
+    pytest.mark.security,
+    pytest.mark.graybox,
+    pytest.mark.regression,
+]
+
 RISKY = """甲方：星河科技
 乙方：远山服务
 乙方保证收益，并承担无限责任。

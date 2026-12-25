@@ -146,6 +146,14 @@ def diff_documents(
 
 
 def make_suggestion(finding: dict[str, Any], diff: list[dict[str, Any]]) -> dict[str, Any]:
+    if finding.get("recommendation_hint"):
+        return {
+            "summary": finding.get("explanation", ""),
+            "recommended_wording": finding["recommendation_hint"],
+            "basis": finding.get("basis", []),
+            "original_quote": (finding.get("evidence") or [{}])[0].get("quote"),
+            "status": "proposed",
+        }
     status = finding.get("suggestion_kind")
     if status == "restore_template":
         relevant = next(

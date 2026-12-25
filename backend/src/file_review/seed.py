@@ -62,6 +62,166 @@ REVIEW_HANDBOOK = """法务复核手册
 
 CRITERION_PAYMENT = "付款安排应当清晰、公平合理，付款条件与验收结果能够对应。"
 
+BUILTIN_CONTRACT_RULES: tuple[dict, ...] = (
+    {
+        "code": "LEGAL-PAY-001",
+        "name": "LEGAL-PAY-001 付款周期超过90天",
+        "category": "payment",
+        "severity": "high",
+        "gate_required": True,
+        "requirement": "付款周期不得超过90天，超过时须由法务复核。",
+        "compiled": {"op": "clause_numeric_gt", "clause_type": "payment", "field": "payment_days", "value": 90},
+    },
+    {
+        "code": "LEGAL-PAY-002",
+        "name": "LEGAL-PAY-002 付款周期超过60天",
+        "category": "payment",
+        "severity": "medium",
+        "gate_required": False,
+        "requirement": "付款周期超过公司标准60天时应提示业务确认。",
+        "compiled": {"op": "clause_numeric_between", "clause_type": "payment", "field": "payment_days", "minimum": 61, "maximum": 90},
+    },
+    {
+        "code": "LEGAL-PAY-003",
+        "name": "LEGAL-PAY-003 付款绑定最终客户验收",
+        "category": "payment",
+        "severity": "high",
+        "gate_required": True,
+        "requirement": "付款条件不得绑定不可控的最终客户验收。",
+        "compiled": {"op": "clause_equals", "clause_type": "payment", "field": "payment_trigger", "value": "final_customer_acceptance"},
+    },
+    {
+        "code": "LEGAL-LIAB-001",
+        "name": "LEGAL-LIAB-001 无限责任",
+        "category": "liability",
+        "severity": "critical",
+        "gate_required": True,
+        "requirement": "原则上不得约定无限责任。",
+        "compiled": {"op": "clause_equals", "clause_type": "liability", "field": "liability_cap", "value": "unlimited"},
+    },
+    {
+        "code": "LEGAL-IP-001",
+        "name": "LEGAL-IP-001 背景知识产权转让给客户",
+        "category": "intellectual_property",
+        "severity": "critical",
+        "gate_required": True,
+        "requirement": "背景知识产权不得自动转让给客户。",
+        "compiled": {"op": "clause_equals", "clause_type": "ip", "field": "background_ip_owner", "value": "customer"},
+    },
+    {
+        "code": "LEGAL-IP-002",
+        "name": "LEGAL-IP-002 要求交付源代码或算法",
+        "category": "intellectual_property",
+        "severity": "critical",
+        "gate_required": True,
+        "requirement": "原则上不得承诺交付全部源代码或底层算法。",
+        "compiled": {"op": "clause_boolean", "clause_type": "ip", "field": "source_code_delivery", "value": True},
+    },
+    {
+        "code": "LEGAL-RENEW-001",
+        "name": "LEGAL-RENEW-001 长期自动续约",
+        "category": "renewal",
+        "severity": "high",
+        "gate_required": True,
+        "requirement": "自动续约超过合理期限时应由法务复核。",
+        "compiled": {"op": "clause_numeric_gt", "clause_type": "renewal", "field": "renewal_months", "value": 35},
+    },
+    {
+        "code": "LEGAL-TERM-001",
+        "name": "LEGAL-TERM-001 客户单方解除权",
+        "category": "termination",
+        "severity": "high",
+        "gate_required": True,
+        "requirement": "仅客户享有单方解除权时须由法务复核。",
+        "compiled": {"op": "clause_boolean", "clause_type": "termination", "field": "unilateral_termination_customer_only", "value": True},
+    },
+    {
+        "code": "LEGAL-JUR-001",
+        "name": "LEGAL-JUR-001 仅约定客户所在地管辖",
+        "category": "jurisdiction",
+        "severity": "medium",
+        "gate_required": False,
+        "requirement": "仅约定客户所在地管辖时应提示调整。",
+        "compiled": {"op": "clause_equals", "clause_type": "jurisdiction", "field": "jurisdiction", "value": "customer_location"},
+    },
+    *(
+        {
+            "code": f"LEGAL-MISSING-{clause_type.upper()}",
+            "name": f"LEGAL-MISSING-{clause_type.upper()} 缺少必备{upper_label}条款",
+            "category": "required_clause",
+            "severity": "medium",
+            "gate_required": False,
+            "requirement": f"合同必须包含{upper_label}条款。",
+            "compiled": {"op": "clause_missing", "clause_type": clause_type, "label": upper_label},
+        }
+        for clause_type, upper_label in (
+            ("payment", "付款"),
+            ("liability", "责任限制"),
+            ("ip", "知识产权"),
+            ("jurisdiction", "争议解决"),
+        )
+    ),
+)
+
+BUILTIN_RECOMMENDATIONS = {
+    "LEGAL-PAY-001": "建议将付款周期调整为收到合法有效发票后不超过60日，避免绑定最终客户验收。",
+    "LEGAL-PAY-002": "建议将付款周期缩短至60日以内，并保留明确的付款起算条件。",
+    "LEGAL-PAY-003": "建议改为甲方自身验收或收到合法有效发票后付款，不再绑定最终客户验收。",
+    "LEGAL-LIAB-001": "建议将累计责任上限约定为合同总金额，故意或重大过失等例外由法务单独确认。",
+    "LEGAL-IP-001": "建议明确双方背景知识产权归原权利人所有，仅授予履行合同所必要的使用许可。",
+    "LEGAL-IP-002": "建议删除全部源代码或底层算法交付义务；确有需要时由法务和技术负责人专项审批。",
+    "LEGAL-RENEW-001": "建议改为合同到期后由双方书面确认续约，或缩短自动续约周期并设置明确通知窗口。",
+    "LEGAL-TERM-001": "建议增加对等的终止权、提前通知义务及合理的结算安排。",
+    "LEGAL-JUR-001": "建议改为我方所在地或双方均可接受的中立争议解决地。",
+}
+
+
+def seed_builtin_rule_catalog(db: Database) -> None:
+    """Idempotently add versioned built-in contract rules to existing demo databases."""
+    with db.session_factory() as session:
+        admin = session.scalar(select(User).where(User.email == "admin@demo.local"))
+        if not admin:
+            return
+        existing_names = set(
+            session.scalars(
+                select(RuleDefinition.name).where(
+                    RuleDefinition.tenant_id == "demo",
+                    RuleDefinition.owner_id == admin.id,
+                )
+            )
+        )
+        for item in BUILTIN_CONTRACT_RULES:
+            if item["name"] in existing_names:
+                continue
+            definition = {
+                **item["compiled"],
+                "code": item["code"],
+                "evaluation_scope": "clause",
+                "recommendation": BUILTIN_RECOMMENDATIONS.get(
+                    item["code"],
+                    "建议按公司标准条款补充或调整该条款，并由法务确认具体措辞。",
+                ),
+            }
+            session.add(
+                RuleDefinition(
+                    tenant_id="demo",
+                    owner_id=admin.id,
+                    name=item["name"],
+                    category=item["category"],
+                    requirement=item["requirement"],
+                    compiled=definition,
+                    kind="deterministic",
+                    severity=item["severity"],
+                    points=SEVERITY_POINTS[item["severity"]],
+                    gate_required=item["gate_required"],
+                    scope="tenant",
+                    status="published",
+                    version=1,
+                    published_at=func.now(),
+                )
+            )
+        session.commit()
+
 
 def seed_demo(db: Database, store: LocalArtifactStore, settings: Settings) -> None:
     if not settings.seed_demo:

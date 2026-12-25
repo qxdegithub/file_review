@@ -26,10 +26,12 @@ from .access import (
 from .config import Settings
 from .db import Database
 from .documents import ingest_document
+from .evaluation import EVALUATION_CASES, run_rule_evaluation
 from .human import approval_decision, legal_decision, resolve_finding
 from .knowledge import create_knowledge, publish_knowledge
 from .models import (
     ApprovalTask,
+    BadCase,
     Document,
     ExtractionProfile,
     KnowledgeItem,
@@ -43,7 +45,7 @@ from .observability import audit, new_trace_id
 from .parsing import ParseError
 from .rules import SEVERITY_POINTS, compile_requirement
 from .security import Principal, authenticate, decode_token, issue_token
-from .seed import DEMO_PASSWORD, DEMO_USERS, seed_demo
+from .seed import DEMO_PASSWORD, DEMO_USERS, seed_builtin_rule_catalog, seed_demo
 from .storage import LocalArtifactStore
 from .workflow import run_review
 
@@ -90,6 +92,18 @@ class DecisionBody(BaseModel):
 class ApprovalBody(BaseModel):
     decision: str
     reason: str = ""
+
+
+class BadCaseCreateBody(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    category: str = Field(default="general", max_length=100)
+    description: str = Field(min_length=2)
+    source_review_id: str | None = None
+
+
+class BadCaseUpdateBody(BaseModel):
+    status: str
+    resolution: str = ""
 
 
 def _settings(request: Request) -> Settings:
@@ -144,6 +158,8 @@ def _review_summary(review: Review) -> dict[str, Any]:
         "document_id": review.document_id,
         "owner_id": review.owner_id,
         "trace_id": (review.result or {}).get("trace_id"),
+        "incremental": (review.result or {}).get("incremental", {"enabled": False}),
+        "reviewed_clause_types": (review.result or {}).get("reviewed_clause_types", []),
         "created_at": review.created_at,
         "updated_at": review.updated_at,
     }
@@ -218,6 +234,20 @@ def _span_out(span: TraceSpan) -> dict[str, Any]:
     }
 
 
+def _bad_case_out(item: BadCase) -> dict[str, Any]:
+    return {
+        "id": item.id,
+        "title": item.title,
+        "category": item.category,
+        "description": item.description,
+        "status": item.status,
+        "source_review_id": item.source_review_id,
+        "resolution": item.resolution,
+        "created_at": item.created_at,
+        "updated_at": item.updated_at,
+    }
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     db = Database(settings.database_url)
@@ -227,6 +257,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         seed_demo(db, store, settings)
+        seed_builtin_rule_catalog(db)
         yield
 
     app = FastAPI(
@@ -341,6 +372,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             fields=[field.model_dump() for field in body.fields],
         )
         session.add(profile)
+        session.flush()
         audit(
             session,
             tenant_id=principal.tenant_id,
@@ -359,6 +391,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         pack: str = Form("auto"),
         fields_json: str = Form(""),
         profile_id: str = Form(""),
+        parent_review_id: str = Form(""),
         principal: Principal = Depends(_principal),
         session: Session = Depends(_db),
     ):
@@ -389,6 +422,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             fields = parsed_fields
         if not isinstance(fields, list) or any(not isinstance(item, dict) for item in fields):
             raise ValueError("字段定义格式错误")
+        parent_context: dict[str, Any] | None = None
+        if parent_review_id:
+            parent = require_review(session, principal, parent_review_id)
+            if parent.owner_id != principal.user_id:
+                raise forbidden("只能基于自己的审查创建增量版本")
+            if parent.status == "failed":
+                raise ValueError("失败版本不能作为增量审查基线")
+            parent_document = session.get(Document, parent.document_id)
+            if not parent_document or parent_document.tenant_id != principal.tenant_id:
+                raise not_found()
+            parent_context = {
+                "review_id": parent.id,
+                "document_id": parent_document.id,
+                "canonical": parent_document.canonical,
+                "clauses": (parent.result or {}).get("clauses", []),
+            }
         filename = file.filename or "upload.bin"
         document, shared_trace_id = ingest_document(
             session,
@@ -410,6 +459,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             fields=fields,
             profile_id=profile_id or None,
             trace_id=shared_trace_id,
+            parent_context=parent_context,
         )
         if review.status == "failed":
             raise HTTPException(status_code=500, detail="审查执行失败，请根据 Trace 排查")
@@ -845,6 +895,126 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not spans:
             raise not_found()
         return {"trace_id": trace_id, "spans": [_span_out(span) for span in spans]}
+
+    @app.get("/api/evals/cases")
+    def evaluation_cases(principal: Principal = Depends(_principal)):
+        return {
+            "rule_catalog_version": "contract-v1",
+            "items": [
+                {
+                    "id": case["id"],
+                    "title": case["title"],
+                    "input": case["content"],
+                    "expected": {
+                        "risk_level": case["expected_level"],
+                        "requires_legal_review": case["expected_legal"],
+                        "required_issue": case["required_issue"],
+                    },
+                }
+                for case in EVALUATION_CASES
+            ],
+        }
+
+    @app.post("/api/evals/run")
+    def evaluation_run(
+        principal: Principal = Depends(_principal),
+        session: Session = Depends(_db),
+    ):
+        result = run_rule_evaluation(session, principal.tenant_id)
+        audit(
+            session,
+            tenant_id=principal.tenant_id,
+            actor_id=principal.user_id,
+            action="evaluation.run",
+            resource_type="evaluation",
+            resource_id=result["run_id"],
+            attributes={"passed": result["passed"], "total": result["total"]},
+        )
+        session.commit()
+        return result
+
+    @app.get("/api/bad-cases")
+    def list_bad_cases(
+        principal: Principal = Depends(_principal),
+        session: Session = Depends(_db),
+    ):
+        items = session.scalars(
+            select(BadCase)
+            .where(
+                BadCase.tenant_id == principal.tenant_id,
+                BadCase.owner_id == principal.user_id,
+            )
+            .order_by(BadCase.created_at.desc())
+        )
+        return {"items": [_bad_case_out(item) for item in items]}
+
+    @app.post("/api/bad-cases", status_code=201)
+    def create_bad_case(
+        body: BadCaseCreateBody,
+        principal: Principal = Depends(_principal),
+        session: Session = Depends(_db),
+    ):
+        if body.source_review_id:
+            require_review(session, principal, body.source_review_id)
+        item = BadCase(
+            tenant_id=principal.tenant_id,
+            owner_id=principal.user_id,
+            title=body.title.strip(),
+            category=body.category.strip() or "general",
+            description=body.description.strip(),
+            source_review_id=body.source_review_id,
+        )
+        session.add(item)
+        session.flush()
+        audit(
+            session,
+            tenant_id=principal.tenant_id,
+            actor_id=principal.user_id,
+            action="bad_case.created",
+            resource_type="bad_case",
+            resource_id=item.id,
+            attributes={
+                "category": item.category,
+                "source_review_id": item.source_review_id,
+            },
+        )
+        session.commit()
+        return _bad_case_out(item)
+
+    @app.patch("/api/bad-cases/{case_id}")
+    def update_bad_case(
+        case_id: str,
+        body: BadCaseUpdateBody,
+        principal: Principal = Depends(_principal),
+        session: Session = Depends(_db),
+    ):
+        item = session.get(BadCase, case_id)
+        if (
+            not item
+            or item.tenant_id != principal.tenant_id
+            or item.owner_id != principal.user_id
+        ):
+            raise not_found()
+        if body.status not in {"open", "investigating", "resolved"}:
+            raise ValueError("status 必须是 open、investigating 或 resolved")
+        resolution = body.resolution.strip()
+        if body.status == "resolved" and not resolution:
+            raise ValueError("解决 Bad Case 时必须填写治理方案")
+        item.status = body.status
+        item.resolution = resolution or item.resolution
+        item.updated_at = datetime.now(UTC)
+        audit(
+            session,
+            tenant_id=principal.tenant_id,
+            actor_id=principal.user_id,
+            action="bad_case.updated",
+            resource_type="bad_case",
+            resource_id=item.id,
+            reason=item.resolution,
+            attributes={"status": item.status},
+        )
+        session.commit()
+        return _bad_case_out(item)
 
     return app
 

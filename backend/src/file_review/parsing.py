@@ -299,7 +299,10 @@ def _parse_json(data: bytes) -> ParsedDocument:
 def _parse_delimited(filename: str, data: bytes) -> ParsedDocument:
     text, encoding = _decode(data)
     delimiter = "\t" if filename.lower().endswith(".tsv") else ","
-    rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
+    try:
+        rows = list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))
+    except csv.Error as exc:
+        raise ParseError(f"分隔文本格式无效：{exc}") from exc
     if not rows:
         raise ParseError("表格为空")
     width = max(len(row) for row in rows)

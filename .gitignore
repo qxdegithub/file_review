@@ -10,5 +10,7 @@ htmlcov/
 data/
 frontend/node_modules/
 frontend/dist/
+frontend/coverage/
+*.tsbuildinfo
 *.db
 *.sqlite3

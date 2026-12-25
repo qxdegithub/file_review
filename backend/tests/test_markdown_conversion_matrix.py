@@ -13,6 +13,14 @@ from PIL import Image
 from pptx import Presentation
 from pypdf import PdfReader, PdfWriter
 
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.whitebox,
+    pytest.mark.boundary,
+    pytest.mark.compatibility,
+    pytest.mark.regression,
+]
+
 
 def _make_pdf(pages: list[str]) -> bytes:
     """Build a small valid text PDF so native extraction is tested without an external fixture."""

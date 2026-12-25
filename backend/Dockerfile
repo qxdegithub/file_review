@@ -21,14 +21,15 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g; s/Suites: trixie t
 WORKDIR /app
 COPY pyproject.toml /app/pyproject.toml
 COPY requirements.lock /app/requirements.lock
+RUN pip install -r requirements.lock
+
 COPY backend/src /app/backend/src
-RUN pip install -r requirements.lock \
-    && pip install --no-deps .
+RUN pip install --no-deps .
 
 FROM base AS test
 
-COPY backend /app/backend
 RUN pip install "pytest==9.2.0" "ruff==0.17.8"
+COPY backend /app/backend
 
 CMD ["sh", "-c", "ruff check backend/src backend/tests && pytest backend/tests -q && python backend/scripts/ocr_smoke.py"]
 

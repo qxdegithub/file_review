@@ -14,7 +14,7 @@ jobs:
           version: "0.13.1"
       - run: uv sync --python 3.12
       - run: uv run ruff check backend/src backend/tests
-      - run: uv run pytest backend/tests -q
+      - run: uv run pytest backend/tests --cov=file_review --cov-branch --cov-report=term-missing --cov-fail-under=70 -q
 
   frontend:
     runs-on: ubuntu-latest
@@ -29,6 +29,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - run: npm run test:coverage
       - run: npm run build
 
   docker:

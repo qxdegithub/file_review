@@ -3,18 +3,20 @@ import { api, ApiError, getToken, setToken } from "./api";
 import type { Me, Role } from "./types";
 import { ApprovalsPage, LegalQueuePage } from "./components/Queues";
 import { KnowledgePage } from "./components/KnowledgePage";
+import { QualityPage } from "./components/QualityPage";
 import { ReviewDetail } from "./components/ReviewDetail";
 import { ReviewsPage } from "./components/ReviewsPage";
 import { RulesPage } from "./components/RulesPage";
 import { TraceExplorer } from "./components/TraceExplorer";
 import { EmptyState, ErrorBanner } from "./ui";
 
-type Page = "reviews" | "knowledge" | "rules" | "legal" | "approvals" | "traces";
+type Page = "reviews" | "knowledge" | "rules" | "quality" | "legal" | "approvals" | "traces";
 
 const navItems: Array<{ page: Page; label: string; mark: string; roles?: Role[] }> = [
   { page: "reviews", label: "审查任务", mark: "▤" },
   { page: "knowledge", label: "知识库", mark: "◫" },
   { page: "rules", label: "规则与标准", mark: "⌘" },
+  { page: "quality", label: "质量评估", mark: "◎" },
   { page: "legal", label: "法务复核", mark: "⚖", roles: ["legal_reviewer"] },
   { page: "approvals", label: "审批队列", mark: "✓", roles: ["approver"] },
   { page: "traces", label: "Trace Explorer", mark: "⌁" }
@@ -258,6 +260,7 @@ export default function App() {
           )}
           {page === "knowledge" && <KnowledgePage me={me} onTrace={openTrace} />}
           {page === "rules" && <RulesPage me={me} />}
+          {page === "quality" && <QualityPage />}
           {page === "legal" && <LegalQueuePage onOpen={(id) => setSelectedReview(id)} />}
           {page === "approvals" && <ApprovalsPage onOpen={(id) => setSelectedReview(id)} />}
           {page === "traces" && <TraceExplorer initialQuery={traceQuery} nonce={traceNonce} onOpenReview={(id) => { setPage("reviews"); setSelectedReview(id); }} />}

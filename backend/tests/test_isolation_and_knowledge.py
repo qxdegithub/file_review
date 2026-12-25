@@ -1,6 +1,15 @@
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.api,
+    pytest.mark.security,
+    pytest.mark.graybox,
+    pytest.mark.regression,
+]
 
 
 def test_private_and_explicitly_shared_knowledge(

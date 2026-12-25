@@ -2,12 +2,20 @@ from __future__ import annotations
 
 import math
 
+import pytest
 from fastapi.testclient import TestClient
 from file_review.analysis import diff_documents, make_suggestion, split_clauses
 from file_review.models import KnowledgeItem
 from file_review.retrieval import cosine, embed, lexical_overlap, search_knowledge, tokenize
 from file_review.rules import compile_requirement, evaluate_rule, risk_level, score_findings
 from file_review.security import Principal
+
+pytestmark = [
+    pytest.mark.unit,
+    pytest.mark.whitebox,
+    pytest.mark.boundary,
+    pytest.mark.regression,
+]
 
 
 def test_tokenization_embeddings_and_similarity_are_deterministic():

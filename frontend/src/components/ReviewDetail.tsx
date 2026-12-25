@@ -3,12 +3,13 @@ import { api, apiBlob, downloadBlob } from "../api";
 import type { Finding, Me, Review, ReviewResult } from "../types";
 import { ErrorBanner, formatTime, label, riskClass, shortId, StatusBadge } from "../ui";
 
-type DetailTab = "overview" | "markdown" | "fields" | "diff" | "findings";
+type DetailTab = "overview" | "markdown" | "fields" | "clauses" | "diff" | "findings";
 
 const tabs: Array<{ id: DetailTab; label: string }> = [
   { id: "overview", label: "审查概览" },
   { id: "markdown", label: "Markdown" },
   { id: "fields", label: "提取字段" },
+  { id: "clauses", label: "结构化条款" },
   { id: "diff", label: "逐条 Diff" },
   { id: "findings", label: "风险与建议" }
 ];
@@ -144,7 +145,7 @@ export function ReviewDetail({
     <div className="page-stack detail-page">
       <button className="back-link" onClick={onBack}>← 返回审查任务</button>
       <ErrorBanner error={error} />
-      {notice && <div className="notice-banner"><span>✓</span>{notice}</div>}
+      {notice && <div className="notice-banner" role="status"><span>✓</span>{notice}</div>}
 
       <section className="detail-hero">
         <div className="detail-title">
@@ -182,6 +183,7 @@ export function ReviewDetail({
         </section>
       )}
       {tab === "fields" && <FieldsTab result={result} />}
+      {tab === "clauses" && <ClausesTab result={result} />}
       {tab === "diff" && <DiffTab result={result} />}
       {tab === "findings" && (
         <FindingsTab
@@ -267,6 +269,27 @@ function OverviewTab({
         <button className="text-link" onClick={() => onTrace({ trace_id: result.trace_id })}>查看分流 Trace <span>→</span></button>
       </section>
 
+      {result.incremental?.enabled && (
+        <section className="panel incremental-card">
+          <div className="panel-heading compact">
+            <div><h2>增量复审范围</h2><p>仅对父版本中发生事实变化的条款重新执行规则；全局完整性规则不重复计分。</p></div>
+            <span className="badge badge-modified">INCREMENTAL</span>
+          </div>
+          <div className="incremental-scope">
+            <div><span>本次复审</span><strong>{result.incremental.reviewed_clause_types.join("、") || "未发现事实变化"}</strong></div>
+            <div><span>未变化条款</span><strong>{result.incremental.unchanged_clause_types.join("、") || "—"}</strong></div>
+            <div><span>文字变化</span><strong>{result.incremental.text_changed_clause_types.join("、") || "—"}</strong></div>
+          </div>
+          {result.incremental.changes.filter((change) => change.change_type !== "unchanged").map((change) => (
+            <div className="incremental-change" key={change.clause_type}>
+              <b>{change.clause_type}</b>
+              <span className="badge badge-modified">{change.change_type}</span>
+              <code>{JSON.stringify(change.before)} → {JSON.stringify(change.after)}</code>
+            </div>
+          ))}
+        </section>
+      )}
+
       <section className="panel evidence-overview">
         <div className="panel-heading compact"><div><h2>检索与模板依据</h2><p>本次审查固定的知识版本与匹配结果。</p></div></div>
         <div className="evidence-columns">
@@ -320,6 +343,62 @@ function FieldsTab({ result }: { result: ReviewResult }) {
           ) : <p className="muted">原文没有可核验证据，因此保持未知。</p>}
         </section>
       ))}
+    </div>
+  );
+}
+
+const clauseTypeLabels: Record<string, string> = {
+  payment: "付款",
+  liability: "责任限制",
+  ip: "知识产权",
+  renewal: "续约",
+  termination: "终止 / 解除",
+  jurisdiction: "争议解决",
+  data_protection: "数据保护",
+  confidentiality: "保密",
+  force_majeure: "不可抗力",
+  general: "通用"
+};
+
+function ClausesTab({ result }: { result: ReviewResult }) {
+  const clauses = result.clauses ?? [];
+  if (clauses.length === 0) {
+    return <div className="panel"><p className="muted panel-pad">当前版本没有可结构化的合同条款。</p></div>;
+  }
+  const changed = new Set(result.incremental?.changed_clause_types ?? []);
+  return (
+    <div className="clause-intelligence">
+      <div className="clause-summary-strip">
+        <div><span>识别条款</span><strong>{clauses.length}</strong></div>
+        <div><span>领域条款类型</span><strong>{clauses.filter((clause) => clause.clause_type !== "general").length}</strong></div>
+        <div><span>本次事实变化</span><strong>{result.incremental?.changed_clause_types.length ?? 0}</strong></div>
+        <div><span>跨版本复审</span><strong>{result.incremental?.enabled ? "增量" : "完整"}</strong></div>
+      </div>
+      <div className="clause-grid">
+        {clauses.map((clause) => (
+          <article className={`panel clause-card ${changed.has(clause.clause_type) ? "changed" : ""}`} key={clause.id}>
+            <div className="clause-card-head">
+              <div>
+                <span className="mini-kicker dark">{clause.clause_type.toUpperCase()}</span>
+                <h3>{clause.heading || clauseTypeLabels[clause.clause_type] || "合同条款"}</h3>
+              </div>
+              <div className="clause-tags">
+                <span>{clauseTypeLabels[clause.clause_type] ?? clause.clause_type}</span>
+                {changed.has(clause.clause_type) && <b>CHANGED</b>}
+              </div>
+            </div>
+            <p>{clause.text}</p>
+            {Object.keys(clause.normalized).length > 0 ? (
+              <div className="normalized-facts">
+                {Object.entries(clause.normalized).map(([key, value]) => (
+                  <div key={key}><span>{key}</span><strong>{value === null || value === undefined ? "未知" : String(value)}</strong></div>
+                ))}
+              </div>
+            ) : <small className="muted">通用条款，无领域归一化字段。</small>}
+            <div className="clause-locator">{JSON.stringify(clause.locator)}</div>
+          </article>
+        ))}
+      </div>
     </div>
   );
 }
@@ -384,7 +463,7 @@ function FindingsTab({
           <article className={`panel finding-card finding-${finding.status} severity-${finding.severity}`} key={finding.id}>
             <div className="finding-head">
               <div className="finding-index">{String(index + 1).padStart(2, "0")}</div>
-              <div><div className="finding-tags"><span className={`severity severity-${finding.severity}`}>{severityLabels[finding.severity]}风险</span><span>{finding.category}</span>{finding.gate_required && <span className="gate-tag">强制人工</span>}</div><h3>{finding.rule_name}</h3></div>
+              <div><div className="finding-tags"><span className={`severity severity-${finding.severity}`}>{severityLabels[finding.severity]}风险</span><span>{finding.rule_code ?? finding.category}</span>{finding.gate_required && <span className="gate-tag">强制人工</span>}</div><h3>{finding.rule_name}</h3></div>
               <div className="finding-points"><strong>{finding.status === "active" ? `+${finding.points}` : "0"}</strong><span>{label(finding.status)}</span></div>
             </div>
             <p className="finding-explanation">{finding.explanation}</p>

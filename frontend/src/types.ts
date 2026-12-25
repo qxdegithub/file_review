@@ -14,11 +14,14 @@ export interface Evidence {
   locator?: Record<string, unknown>;
   missing?: boolean;
   unit_id?: string;
+  clause_type?: string;
+  fact_value?: unknown;
 }
 
 export interface Finding {
   id: string;
   rule_id: string;
+  rule_code?: string;
   rule_name: string;
   category: string;
   severity: "low" | "medium" | "high" | "critical";
@@ -59,6 +62,30 @@ export interface DiffRow {
   materiality: string;
 }
 
+export interface ContractClause {
+  id: string;
+  clause_type: string;
+  heading: string;
+  text: string;
+  text_hash: string;
+  locator: Record<string, unknown>;
+  normalized: Record<string, unknown>;
+}
+
+export interface IncrementalSummary {
+  enabled: boolean;
+  changed_clause_types: string[];
+  text_changed_clause_types: string[];
+  reviewed_clause_types: string[];
+  unchanged_clause_types: string[];
+  changes: Array<{
+    clause_type: string;
+    change_type: string;
+    before: Array<Record<string, unknown>>;
+    after: Array<Record<string, unknown>>;
+  }>;
+}
+
 export interface ReviewResult {
   pack: string;
   summary: {
@@ -70,6 +97,9 @@ export interface ReviewResult {
   };
   extraction: { fields: ExtractedField[] };
   extraction_prompt: Record<string, unknown>;
+  clauses?: ContractClause[];
+  incremental?: IncrementalSummary;
+  reviewed_clause_types?: string[];
   markdown: string;
   template: Record<string, unknown> | null;
   diff: DiffRow[];
@@ -96,6 +126,8 @@ export interface Review {
   document_id: string;
   owner_id: string;
   trace_id: string | null;
+  incremental?: IncrementalSummary;
+  reviewed_clause_types?: string[];
   created_at: string;
   updated_at: string;
   result: ReviewResult;
@@ -165,4 +197,44 @@ export interface TraceGroup {
   duration_ms: number | null;
   span_count: number;
   spans: TraceSpan[];
+}
+
+export interface BadCase {
+  id: string;
+  title: string;
+  category: string;
+  description: string;
+  status: "open" | "investigating" | "resolved";
+  source_review_id: string | null;
+  resolution: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EvaluationResult {
+  id: string;
+  title: string;
+  input_preview: string;
+  expected: {
+    risk_level: string;
+    requires_legal_review: boolean;
+    required_issue: string | null;
+  };
+  actual: {
+    risk_level: string;
+    score: number;
+    requires_legal_review: boolean;
+    issue_codes: string[];
+    clauses: Array<{ clause_type: string; normalized: Record<string, unknown> }>;
+  };
+  passed: boolean;
+}
+
+export interface EvaluationRun {
+  run_id: string;
+  created_at: string;
+  rule_catalog_version: string;
+  passed: number;
+  total: number;
+  results: EvaluationResult[];
 }

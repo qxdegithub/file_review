@@ -97,7 +97,7 @@ export function KnowledgePage({
         <button className="button primary" onClick={() => setShowCreate((value) => !value)}>＋ 添加知识资料</button>
       </section>
       <ErrorBanner error={error} />
-      {notice && <div className="notice-banner"><span>✓</span>{notice}</div>}
+      {notice && <div className="notice-banner" role="status"><span>✓</span>{notice}</div>}
 
       <section className="knowledge-privacy-strip">
         <div><i>◇</i><strong>个人草稿私有</strong><span>仅创建者可读，不进入检索上下文</span></div>

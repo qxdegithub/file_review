@@ -81,7 +81,15 @@ def _keywords(text: str) -> list[str]:
     return [word for word in words if word not in stop][:8]
 
 
-def evaluate_rule(rule: dict[str, Any], *, text: str, fields: dict[str, Any], diff: list[dict[str, Any]]) -> dict[str, Any]:
+def evaluate_rule(
+    rule: dict[str, Any],
+    *,
+    text: str,
+    fields: dict[str, Any],
+    diff: list[dict[str, Any]],
+    clauses: list[dict[str, Any]] | None = None,
+    scope_types: set[str] | None = None,
+) -> dict[str, Any]:
     definition = rule["compiled"]
     kind = rule["kind"]
     if kind == "criterion":
@@ -138,6 +146,108 @@ def evaluate_rule(rule: dict[str, Any], *, text: str, fields: dict[str, Any], di
             "evidence": [{"quote": row["template_text"]} for row in missing[:5]],
             "explanation": "提交文件缺少模板中的若干条款。" if missing else "未发现模板条款缺失。",
         }
+    if clauses is not None and op.startswith("clause_"):
+        scope = None if scope_types is None else set(scope_types)
+        clause_type = definition.get("clause_type")
+        candidates = [
+            clause
+            for clause in clauses
+            if clause.get("clause_type") == clause_type
+            and (scope is None or clause_type in scope)
+        ]
+        if op == "clause_missing":
+            if scope is not None and clause_type not in scope:
+                return {
+                    "status": "not_applicable",
+                    "evidence": [],
+                    "explanation": "该条款未发生变化，不重复检查。",
+                }
+            if candidates:
+                return {
+                    "status": "not_hit",
+                    "evidence": [],
+                    "explanation": f"已包含 {clause_type} 条款。",
+                }
+            label = definition.get("label") or clause_type
+            return {
+                "status": "hit",
+                "evidence": [{"quote": f"缺少必备条款：{label}", "missing": True}],
+                "explanation": f"缺少必备条款：{label}。",
+            }
+        if not candidates:
+            return {
+                "status": "not_hit",
+                "evidence": [],
+                "explanation": f"未发现 {clause_type} 条款。",
+            }
+        field = definition.get("field")
+        if op in {"clause_numeric_gt", "clause_numeric_between"}:
+            matched = []
+            unknown = []
+            for clause in candidates:
+                value = (clause.get("normalized") or {}).get(field)
+                if value is None:
+                    unknown.append(clause)
+                elif (
+                    float(value) > float(definition["value"])
+                    if op == "clause_numeric_gt"
+                    else float(definition["minimum"]) <= float(value) <= float(definition["maximum"])
+                ):
+                    matched.append((clause, value))
+            if matched:
+                values = "、".join(str(value) for _, value in matched)
+                return {
+                    "status": "hit",
+                    "evidence": [
+                        {
+                            "quote": clause["text"],
+                            "locator": clause.get("locator"),
+                            "clause_type": clause_type,
+                            "fact_value": value,
+                        }
+                        for clause, value in matched
+                    ],
+                    "explanation": (
+                        f"{clause_type}.{field} 为 {values}，超过阈值 {definition['value']}。"
+                        if op == "clause_numeric_gt"
+                        else f"{clause_type}.{field} 为 {values}，处于需业务确认区间 {definition['minimum']}–{definition['maximum']}。"
+                    ),
+                }
+            if unknown and len(unknown) == len(candidates):
+                return {
+                    "status": "unknown",
+                    "evidence": [],
+                    "explanation": f"未能从 {clause_type} 条款中归一化字段 {field}。",
+                }
+            return {
+                "status": "not_hit",
+                "evidence": [],
+                "explanation": f"{clause_type}.{field} 未命中阈值规则。",
+            }
+        if op in {"clause_equals", "clause_boolean"}:
+            expected = definition.get("value")
+            matched = [
+                clause
+                for clause in candidates
+                if (clause.get("normalized") or {}).get(field) == expected
+            ]
+            return {
+                "status": "hit" if matched else "not_hit",
+                "evidence": [
+                    {
+                        "quote": clause["text"],
+                        "locator": clause.get("locator"),
+                        "clause_type": clause_type,
+                        "fact_value": expected,
+                    }
+                    for clause in matched
+                ],
+                "explanation": (
+                    f"{clause_type}.{field} 命中风险值 {expected!r}。"
+                    if matched
+                    else f"{clause_type}.{field} 未命中风险值 {expected!r}。"
+                ),
+            }
     return {"status": "unknown", "evidence": [], "explanation": "不支持的规则操作。"}
 
 
